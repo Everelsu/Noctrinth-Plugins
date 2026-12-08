@@ -14,6 +14,10 @@ fs.mkdirSync(path.join(OUT_DIR, 'archives'), { recursive: true })
 
 // Publish schema & SDK alongside index.json on GitHub Pages
 fs.copyFileSync(path.resolve('plugin-schema.json'), path.join(OUT_DIR, 'plugin-schema.json'))
+if (fs.existsSync(path.resolve('sdk', 'index.d.ts'))) {
+	fs.mkdirSync(path.join(OUT_DIR, 'sdk'), { recursive: true })
+	fs.copyFileSync(path.resolve('sdk', 'index.d.ts'), path.join(OUT_DIR, 'sdk', 'index.d.ts'))
+}
 
 const plugins = []
 const seenIds = new Set()
@@ -35,6 +39,39 @@ if (fs.existsSync(PLUGINS_DIR)) {
 		}
 		if (!['theme', 'content-source', 'extension'].includes(manifest.type)) {
 			throw new Error(`Invalid plugin type "${manifest.type}" in plugins/${entry.name}`)
+		}
+		if (manifest.permissions?.files !== undefined) {
+			if (
+				!Array.isArray(manifest.permissions.files) ||
+				!manifest.permissions.files.every((p) => p === 'read' || p === 'write')
+			) {
+				throw new Error(`Invalid permissions.files in plugins/${entry.name}`)
+			}
+		}
+		if (manifest.host !== undefined) {
+			if (manifest.permissions?.fullAccess !== true) {
+				throw new Error(
+					`Plugin "${manifest.id}" declares "host" without permissions.fullAccess: true`,
+				)
+			}
+			for (const osKey of ['windows', 'macos', 'linux', 'default']) {
+				const target = manifest.host[osKey]
+				if (!target) continue
+				if (
+					typeof target.command !== 'string' ||
+					!target.command.trim() ||
+					target.command.includes('..') ||
+					path.isAbsolute(target.command)
+				) {
+					throw new Error(`Invalid host.${osKey}.command in plugins/${entry.name}`)
+				}
+				if (
+					target.runtime !== undefined &&
+					!['python', 'python3', 'node'].includes(target.runtime)
+				) {
+					throw new Error(`Invalid host.${osKey}.runtime in plugins/${entry.name}`)
+				}
+			}
 		}
 		if (seenIds.has(manifest.id)) {
 			throw new Error(`Duplicate plugin id "${manifest.id}"`)
